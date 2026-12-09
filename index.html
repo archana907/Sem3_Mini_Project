@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MediChat AI</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body>
+
+    <div class="sidebar">
+        <div class="sidebar-header">
+            <div class="logo-icon">
+                <i class="fa-solid fa-stethoscope"></i>
+            </div>
+            <h1>MediChat</h1>
+        </div>
+        
+        <div class="sidebar-info">
+            <p class="info-title">Architecture</p>
+            <p class="info-desc">GPT-OSS-20B</p>
+            <p class="info-desc">Local FAISS Database</p>
+        </div>
+
+        <button class="clear-btn" onclick="clearTerminal()">
+            <i class="fa-regular fa-trash-can"></i>
+            <span>Clear Session</span>
+        </button>
+    </div>
+
+    <div class="main-content">
+        
+        <div class="chat-box" id="chat-box">
+            <div class="message ai-message">
+                <div class="avatar ai-avatar">
+                    <i class="fa-solid fa-robot"></i>
+                </div>
+                <div class="message-text ai-text">
+                    Hello. I am the MediChat AI assistant, powered by the NIH MedQuAD database. How can I assist you with your medical query today?
+                </div>
+            </div>
+        </div>
+
+        <div class="input-container">
+            <div class="input-wrapper">
+                <input type="text" id="user-input" placeholder="Type your symptom or query..." onkeypress="handleKeyPress(event)">
+                <button id="send-btn" onclick="sendMessage()">
+                    <i class="fa-solid fa-arrow-up"></i>
+                </button>
+            </div>
+            <p class="disclaimer">MediChat is an academic prototype. Verify important medical information.</p>
+        </div>
+
+    </div>
+
+    <script>
+    let chatHistory = [];
+
+    function handleKeyPress(event) {
+        if (event.key === 'Enter') {
+            sendMessage();
+        }
+    }
+
+    function escapeHTML(s) {
+        return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function addMessageToUI(role, text) {
+        const chatBox = document.getElementById('chat-box');
+        const messageDiv = document.createElement('div');
+        messageDiv.className = role === 'user' ? "message user-message" : "message ai-message";
+        
+        const iconHTML = role === 'user' 
+            ? `<div class="avatar user-avatar"><i class="fa-solid fa-user"></i></div>`
+            : `<div class="avatar ai-avatar"><i class="fa-solid fa-robot"></i></div>`;
+        
+        const textClass = role === 'user' ? "message-text user-text" : "message-text ai-text";
+        const formattedText = escapeHTML(text).replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
+
+        messageDiv.innerHTML = `${iconHTML}<div class="${textClass}">${formattedText}</div>`;
+        chatBox.appendChild(messageDiv);
+        
+        chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    async function sendMessage() {
+        const inputField = document.getElementById('user-input');
+        const sendBtn = document.getElementById('send-btn');
+        const text = inputField.value.trim();
+        
+        if (!text) return;
+
+        addMessageToUI('user', text);
+        inputField.value = '';
+        sendBtn.disabled = true;
+        sendBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+
+        try {
+            const response = await fetch('http://localhost:8000/chat', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ message: text, history: chatHistory })
+            });
+            
+            // Read the body safely: error responses are not always valid JSON,
+            // and FastAPI validation errors return `detail` as an array.
+            let data = null;
+            try { data = await response.json(); } catch (e) { data = null; }
+
+            if (!response.ok) {
+                let detail = data && data.detail;
+                if (Array.isArray(detail)) detail = detail.map(d => d.msg).join('; ');
+                addMessageToUI('assistant', "⚠️ Server Error: " + (detail || response.statusText));
+                return;
+            }
+            
+            const reply = data && typeof data.reply === 'string' ? data.reply.trim() : '';
+            if (reply) {
+                addMessageToUI('assistant', reply);
+                chatHistory.push({ role: 'user', content: text });
+                chatHistory.push({ role: 'assistant', content: reply });
+            } else {
+                addMessageToUI('assistant', "⚠️ The server sent no answer text. Please try again.");
+            }
+        } catch (error) {
+            addMessageToUI('assistant', "⚠️ Connection failed. Please check if your FastAPI server is running.");
+        } finally {
+            sendBtn.disabled = false;
+            sendBtn.innerHTML = '<i class="fa-solid fa-arrow-up"></i>';
+        }
+    }
+
+    function clearTerminal() {
+        const chatBox = document.getElementById('chat-box');
+        chatBox.innerHTML = chatBox.firstElementChild.outerHTML; 
+        chatHistory = [];
+    }
+    </script>
+</body>
+</html>
